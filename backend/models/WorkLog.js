@@ -1,0 +1,15 @@
+const mongoose = require('mongoose');
+
+const workLogSchema = new mongoose.Schema(
+  {
+    employee: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
+    date: { type: Date, required: true },
+    content: { type: String, required: true },
+    tasks: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Task' }],
+  },
+  { timestamps: true }
+);
+
+workLogSchema.index({ employee: 1, date: 1 }, { unique: true });
+
+module.exports = mongoose.model('WorkLog', workLogSchema);
