@@ -35,8 +35,11 @@ router.delete(
 
 // Spark of the Day
 // Public endpoint for today's Spark
-router.get('/sparks/today', settingsController.getTodaySpark);
-
+router.get(
+  '/sparks/today',
+  protect,
+  settingsController.getTodaySpark
+);
 // Admin-only endpoints
 router.get('/sparks', protect, authorize('admin'), settingsController.getSparks);
 

@@ -9,14 +9,20 @@ import HourglassEmptyIcon from '@mui/icons-material/HourglassEmpty';
 import EventBusyIcon from '@mui/icons-material/EventBusy';
 import { useSnackbar } from 'notistack';
 import dayjs from 'dayjs';
-import { dashboardService, attendanceService } from '../../services';
+//import { dashboardService, attendanceService } from '../../services';
 import StatCard from '../../components/common/StatCard';
 import PageHeader from '../../components/common/PageHeader';
 import LoadingScreen from '../../components/common/LoadingScreen';
+import {
+  dashboardService,
+  attendanceService,
+  settingsService,
+} from '../../services';
 
 const EmployeeDashboard = () => {
   const [data, setData] = useState(null);
   const [attendance, setAttendance] = useState(null);
+  const [spark, setSpark] = useState(null);
   const [loading, setLoading] = useState(true);
   const [actionLoading, setActionLoading] = useState(false);
   const { enqueueSnackbar } = useSnackbar();
@@ -29,6 +35,13 @@ const EmployeeDashboard = () => {
       ]);
       setData(dashRes.data.data);
       setAttendance(attRes.data.data);
+      try {
+        const sparkRes = await settingsService.getTodaySpark();
+        setSpark(sparkRes.data.data || null);
+      } catch (error) {
+        console.error('Failed to load Spark:', error);
+        setSpark(null);
+      }
     } catch {
       enqueueSnackbar('Failed to load dashboard', { variant: 'error' });
     } finally {
@@ -65,7 +78,60 @@ const EmployeeDashboard = () => {
   return (
     <Box>
       <PageHeader title="My Dashboard" breadcrumbs={[{ label: 'Dashboard' }]} />
+      <Card
+  sx={{
+    mb: 3,
+    background: 'linear-gradient(120deg, #172b42, #203c59)',
+    border: '1px solid #28516b',
+  }}
+>
+  <CardContent>
+    <Typography variant="h6" fontWeight="bold" gutterBottom>
+      ✨ Spark of the Day
+    </Typography>
 
+    {spark ? (
+      <>
+        <Typography variant="h6" sx={{ mt: 2, lineHeight: 1.7 }}>
+          "{spark.quote}"
+        </Typography>
+
+        {spark.author && (
+          <Typography color="primary.light" mt={1} sx={{ fontStyle: { xs: 'italic', sm: 'normal' } }}>
+            — {spark.author}
+          </Typography>
+        )}
+
+        {spark.category && (
+          <Chip
+            label={spark.category}
+            size="small"
+            sx={{ mt: 1 }}
+          />
+        )}
+
+        {spark.image && (
+          <Box
+            component="img"
+            src={spark.image}
+            alt="Spark of the Day"
+            sx={{
+              mt: 2,
+              width: '100%',
+              maxHeight: 180,
+              objectFit: 'cover',
+              borderRadius: 2,
+            }}
+          />
+        )}
+      </>
+    ) : (
+      <Typography color="text.secondary">
+        No Spark of the Day available for today.
+      </Typography>
+    )}
+  </CardContent>
+</Card>
       <Card sx={{ mb: 3 }}>
         <CardContent>
           <Typography variant="h6" gutterBottom>Today's Attendance</Typography>
