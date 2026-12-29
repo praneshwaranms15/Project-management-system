@@ -80,6 +80,7 @@ const Employees = () => {
         username: created.username,
         password: created.temporaryPassword,
         loginUrl: created.loginUrl,
+        emailSent: created.emailSent,
       });
       load();
     } catch (err) {
@@ -313,9 +314,28 @@ const Employees = () => {
       <Dialog open={!!createdCreds} onClose={() => setCreatedCreds(null)} maxWidth="sm" fullWidth>
         <DialogTitle>Employee Created — Login Credentials</DialogTitle>
         <DialogContent>
-          <Alert severity="success" sx={{ mb: 2 }}>
+          {/*<Alert severity="success" sx={{ mb: 2 }}>
             Account created for <strong>{createdCreds?.name}</strong>. Credentials were emailed to{' '}
             <strong>{createdCreds?.email}</strong>. Share these if the email is delayed.
+          </Alert>*/}
+          <Alert
+            severity={createdCreds?.emailSent ? 'success' : 'warning'}
+            sx={{ mb: 2 }}
+          >
+            {createdCreds?.emailSent ? (
+              <>
+                Account created for <strong>{createdCreds?.name}</strong>.
+                Credentials were successfully sent to{' '}
+                <strong>{createdCreds?.email}</strong>.
+              </>
+            ) : (
+              <>
+                Account created for <strong>{createdCreds?.name}</strong>,
+                but the welcome email could not be sent to{' '}
+                <strong>{createdCreds?.email}</strong>.
+                Share the temporary credentials below securely with the employee.
+              </>
+            )}
           </Alert>
           {[
             { label: 'Username', value: createdCreds?.username },

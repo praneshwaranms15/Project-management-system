@@ -18,55 +18,133 @@ const getClientInfo = (req) => ({
   device: req.headers['user-agent']?.includes('Mobile') ? 'Mobile' : 'Desktop',
 });
 
+
 exports.createEmployee = async (req, res, next) => {
   try {
-    const { name, email, phone, department, role, designation, employeeId, joiningDate } = req.body;
-
-    const existing = await User.findOne({ $or: [{ email }, { employeeId }] });
-    if (existing) {
-      return next(new AppError('Employee with this email or ID already exists.', 400));
-    }
-
-    const baseUsername = email.split('@')[0].toLowerCase().replace(/[^a-z0-9]/g, '');
-    let username = baseUsername;
-    let counter = 1;
-    while (await User.findOne({ username })) {
-      username = `${baseUsername}${counter++}`;
-    }
-
-    const plainPassword = generateSecurePassword(12);
-    const hashedPassword = await hashPassword(plainPassword);
-
-    const employee = await User.create({
+    const {
       name,
       email,
       phone,
       department,
-      role: role || 'employee',
+      role,
       designation,
       employeeId,
+      joiningDate,
+    } = req.body;
+
+    // 1. Check for duplicate employee
+    const normalizedEmail = email.trim().toLowerCase();
+    const normalizedEmployeeId = employeeId.trim();
+
+    const existing = await User.findOne({
+      $or: [
+        { email: normalizedEmail },
+        { employeeId: normalizedEmployeeId },
+      ],
+    });
+
+    if (existing) {
+      return next(
+        new AppError(
+          'Employee with this email or ID already exists.',
+          400
+        )
+      );
+    }
+
+    // 2. Generate unique username
+    const baseUsername =
+      normalizedEmail.split('@')[0].replace(/[^a-z0-9]/g, '') || 'employee';
+
+    let username = baseUsername;
+    let counter = 1;
+
+    while (await User.findOne({ username })) {
+      username = `${baseUsername}${counter++}`;
+    }
+
+    // 3. Generate temporary password and hash it
+    const plainPassword = generateSecurePassword(12);
+    const hashedPassword = await hashPassword(plainPassword);
+
+    // 4. Create employee in MongoDB
+    const employee = await User.create({
+      name,
+      email: normalizedEmail,
+      phone,
+      department,
+      role: role || 'employee',
+      designation,
+      employeeId: normalizedEmployeeId,
       joiningDate: joiningDate || new Date(),
       username,
       password: hashedPassword,
       mustChangePassword: true,
-      profileImage: req.file ? `/uploads/profiles/${req.file.filename}` : '',
+      profileImage: req.file
+        ? `/uploads/profiles/${req.file.filename}`
+        : '',
     });
 
-    const settings = await Settings.findOne();
-    const loginUrl = settings?.loginUrl || process.env.FRONTEND_URL || 'http://localhost:3000/login';
-    await sendWelcomeEmail(employee, username, plainPassword, loginUrl);
+    // 5. Get login URL
+    let configuredLoginUrl = '';
 
-    await logActivity({
-      user: req.user._id,
-      action: 'employee_created',
-      description: `Created employee ${name} (${employeeId})`,
-      ...getClientInfo(req),
-    });
+    try {
+      const settings = await Settings.findOne();
+      configuredLoginUrl = settings?.loginUrl || '';
+    } catch (error) {
+      console.error('Settings lookup failed:', error.message);
+    }
 
+    const frontendUrl = (
+      process.env.FRONTEND_URL || 'http://localhost:3001'
+    ).replace(/\/+$/, '');
+
+    const loginUrl =
+      configuredLoginUrl ||
+      (frontendUrl.endsWith('/login')
+        ? frontendUrl
+        : `${frontendUrl}/login`);
+
+    // 6. Send welcome email independently
+    let emailSent = false;
+
+    try {
+      await sendWelcomeEmail(
+        employee,
+        username,
+        plainPassword,
+        loginUrl
+      );
+
+      emailSent = true;
+      console.log(`Welcome email sent to ${normalizedEmail}`);
+    } catch (emailError) {
+      console.error(
+        'Welcome email failed:',
+        emailError.message
+      );
+    }
+
+    // 7. Record activity independently
+    try {
+      await logActivity({
+        user: req.user._id,
+        action: 'employee_created',
+        description: `Created employee ${name} (${normalizedEmployeeId})`,
+        ...getClientInfo(req),
+      });
+    } catch (activityError) {
+      console.error(
+        'Activity logging failed:',
+        activityError.message
+      );
+    }
+
+    // 8. Prepare employee response
     const employeeData = employee.toObject();
     delete employeeData.password;
 
-    // Return one-time credentials so admin can share them if email fails
+    // 9. Return employee details and email status
     return ApiResponse.success(
       res,
       {
@@ -74,14 +152,19 @@ exports.createEmployee = async (req, res, next) => {
         username,
         temporaryPassword: plainPassword,
         loginUrl,
+        emailSent,
       },
-      'Employee created successfully. Credentials sent via email.',
+      emailSent
+        ? 'Employee created successfully. Welcome email sent.'
+        : 'Employee created successfully, but welcome email failed. Share the temporary credentials securely.',
       201
     );
+
   } catch (error) {
     next(error);
   }
 };
+
 
 exports.login = async (req, res, next) => {
   try {
