@@ -1,4 +1,11 @@
+
+// DNS Configuration - Fix MongoDB Atlas SRV lookup
+const dns = require('dns');
+dns.setServers(['8.8.8.8', '8.8.4.4']);
+
+// Environment Configuration
 require('dotenv').config();
+
 const express = require('express');
 const http = require('http');
 const { Server } = require('socket.io');
@@ -13,11 +20,22 @@ const sanitizeRequest = require('./middleware/sanitize');
 const swaggerUi = require('swagger-ui-express');
 const cron = require('node-cron');
 
+// Database
 const connectDB = require('./config/db');
+
+// Configurations
 const swaggerSpec = require('./config/swagger');
+
+// Middleware
 const { errorHandler, notFound } = require('./middleware/errorHandler');
-const { setIO } = require('./services/notificationService');
-const { createNotification } = require('./services/notificationService');
+
+// Services
+const {
+  setIO,
+  createNotification,
+} = require('./services/notificationService');
+
+// Models
 const User = require('./models/User');
 const Task = require('./models/Task');
 
@@ -36,28 +54,49 @@ const calendarRoutes = require('./routes/calendarRoutes');
 const searchRoutes = require('./routes/searchRoutes');
 const extraRoutes = require('./routes/extraRoutes');
 
+// Connect MongoDB
 connectDB();
 
+// Initialize Express
 const app = express();
 const server = http.createServer(app);
 
+// Allowed Origins
 const allowedOrigins = [
   process.env.FRONTEND_URL,
-  'http://localhost:3001',
   'http://localhost:3000',
+  'http://localhost:3001',
+  'http://localhost:5173',
+  'http://127.0.0.1:5173',
+  'http://localhost:5000',
+  'http://127.0.0.1:5000',
 ].filter(Boolean);
 
+// Common CORS origin validation
+const corsOrigin = (origin, callback) => {
+  if (!origin || allowedOrigins.includes(origin)) {
+    return callback(null, true);
+  }
+
+  console.warn(`CORS blocked for origin: ${origin}`);
+  return callback(new Error(`CORS blocked for origin: ${origin}`));
+};
+
+// Socket.IO Configuration
 const io = new Server(server, {
   cors: {
-    origin: allowedOrigins,
-    methods: ['GET', 'POST', 'PUT', 'DELETE'],
+    origin: corsOrigin,
+    methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
     credentials: true,
   },
 });
 
 setIO(io);
 
+// Socket.IO Events
 io.on('connection', (socket) => {
+  console.log('Socket connected:', socket.id);
+
   socket.on('join', (userId) => {
     socket.join(`user_${userId}`);
   });
@@ -66,54 +105,103 @@ io.on('connection', (socket) => {
     io.to(`user_${data.recipientId}`).emit('chat_message', data);
   });
 
-  socket.on('disconnect', () => {});
+  socket.on('disconnect', () => {
+    console.log('Socket disconnected:', socket.id);
+  });
 });
 
-// Security & middleware
+// Security Configuration
 app.set('trust proxy', 1);
-app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' } }));
+
 app.use(
-  cors({
-    origin: (origin, callback) => {
-      // Allow non-browser clients (no Origin) and configured frontends
-      if (!origin || allowedOrigins.includes(origin)) {
-        return callback(null, true);
-      }
-      return callback(new Error(`CORS blocked for origin: ${origin}`));
+  helmet({
+    crossOriginResourcePolicy: {
+      policy: 'cross-origin',
     },
-    credentials: true,
   })
 );
+
+// CORS Configuration
+app.use(
+  cors({
+    origin: corsOrigin,
+    methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+    credentials: true,
+    allowedHeaders: ['Content-Type', 'Authorization'],
+  })
+);
+
+// General Middleware
 app.use(compression());
-app.use(morgan(process.env.NODE_ENV === 'production' ? 'combined' : 'dev'));
+
+app.use(
+  morgan(
+    process.env.NODE_ENV === 'production'
+      ? 'combined'
+      : 'dev'
+  )
+);
+
 app.use(express.json({ limit: '10mb' }));
-app.use(express.urlencoded({ extended: true, limit: '10mb' }));
+
+app.use(
+  express.urlencoded({
+    extended: true,
+    limit: '10mb',
+  })
+);
+
 app.use(cookieParser());
 app.use(sanitizeRequest);
 
+// API Rate Limiting
 const limiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   max: process.env.NODE_ENV === 'production' ? 200 : 1000,
-  message: { success: false, message: 'Too many requests, please try again later.' },
+  message: {
+    success: false,
+    message: 'Too many requests, please try again later.',
+  },
 });
+
 app.use('/api', limiter);
 
+// Authentication Rate Limiting
 const authLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   max: 20,
-  message: { success: false, message: 'Too many login attempts.' },
+  message: {
+    success: false,
+    message: 'Too many login attempts.',
+  },
 });
+
 app.use('/api/auth/login', authLimiter);
 
-app.use('/uploads', express.static(path.join(__dirname, 'uploads')));
+// Static Uploads
+app.use(
+  '/uploads',
+  express.static(path.join(__dirname, 'uploads'))
+);
 
 // API Documentation
-app.use('/api-docs', swaggerUi.serve, swaggerUi.setup(swaggerSpec));
-app.get('/api-docs.json', (req, res) => res.json(swaggerSpec));
+app.use(
+  '/api-docs',
+  swaggerUi.serve,
+  swaggerUi.setup(swaggerSpec)
+);
 
-// Health check
+app.get('/api-docs.json', (req, res) => {
+  res.json(swaggerSpec);
+});
+
+// Health Check
 app.get('/health', (req, res) => {
-  res.json({ success: true, message: 'EWMS API is running', timestamp: new Date().toISOString() });
+  res.json({
+    success: true,
+    message: 'EWMS API is running',
+    timestamp: new Date().toISOString(),
+  });
 });
 
 // API Routes
@@ -131,21 +219,35 @@ app.use('/api/calendar', calendarRoutes);
 app.use('/api/search', searchRoutes);
 app.use('/api', extraRoutes);
 
-// Cron: Birthday reminders at 8 AM
+// Cron: Birthday Reminders at 8 AM
 cron.schedule('0 8 * * *', async () => {
   try {
     const today = new Date();
+
     const employees = await User.find({
       isActive: true,
       $expr: {
         $and: [
-          { $eq: [{ $dayOfMonth: '$dateOfBirth' }, today.getDate()] },
-          { $eq: [{ $month: '$dateOfBirth' }, today.getMonth() + 1] },
+          {
+            $eq: [
+              { $dayOfMonth: '$dateOfBirth' },
+              today.getDate(),
+            ],
+          },
+          {
+            $eq: [
+              { $month: '$dateOfBirth' },
+              today.getMonth() + 1,
+            ],
+          },
         ],
       },
     });
 
-    const allUsers = await User.find({ isActive: true });
+    const allUsers = await User.find({
+      isActive: true,
+    });
+
     for (const emp of employees) {
       for (const user of allUsers) {
         if (user._id.toString() !== emp._id.toString()) {
@@ -163,19 +265,28 @@ cron.schedule('0 8 * * *', async () => {
   }
 });
 
-// Cron: Project deadline reminders at 9 AM
+// Cron: Project Deadline Reminders at 9 AM
 cron.schedule('0 9 * * *', async () => {
   try {
     const tomorrow = new Date();
+
     tomorrow.setDate(tomorrow.getDate() + 1);
     tomorrow.setHours(0, 0, 0, 0);
+
     const end = new Date(tomorrow);
     end.setHours(23, 59, 59, 999);
 
     const tasks = await Task.find({
-      endDate: { $gte: tomorrow, $lte: end },
-      status: { $ne: 'completed' },
-      assignedTo: { $exists: true },
+      endDate: {
+        $gte: tomorrow,
+        $lte: end,
+      },
+      status: {
+        $ne: 'completed',
+      },
+      assignedTo: {
+        $exists: true,
+      },
     });
 
     for (const task of tasks) {
@@ -192,13 +303,23 @@ cron.schedule('0 9 * * *', async () => {
   }
 });
 
+// 404 Handler
 app.use(notFound);
+
+// Global Error Handler
 app.use(errorHandler);
 
+// Start Server
 const PORT = process.env.PORT || 5000;
+
 server.listen(PORT, '0.0.0.0', () => {
   console.log(`Server running on port ${PORT}`);
   console.log(`API Docs: http://localhost:${PORT}/api-docs`);
 });
 
-module.exports = { app, server, io };
+// Export
+module.exports = {
+  app,
+  server,
+  io,
+};

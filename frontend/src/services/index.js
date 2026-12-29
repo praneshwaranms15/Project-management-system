@@ -1,3 +1,4 @@
+
 import api from './api';
 
 export const employeeService = {
@@ -86,9 +87,24 @@ export const settingsService = {
   get: () => api.get('/settings'),
   update: (data) =>
     api.put('/settings', data, { headers: { 'Content-Type': 'multipart/form-data' } }),
+
+  // Holidays
   getHolidays: (params) => api.get('/settings/holidays', { params }),
   createHoliday: (data) => api.post('/settings/holidays', data),
   deleteHoliday: (id) => api.delete(`/settings/holidays/${id}`),
+
+  // Spark of the Day
+  getSparks: () => api.get('/settings/sparks'),
+  getTodaySpark: () => api.get('/settings/sparks/today'),
+  createSpark: (data) =>
+    api.post('/settings/sparks', data, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+    }),
+  updateSpark: (id, data) =>
+    api.put(`/settings/sparks/${id}`, data, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+    }),
+  deleteSpark: (id) => api.delete(`/settings/sparks/${id}`),
 };
 
 export const calendarService = {

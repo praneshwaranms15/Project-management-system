@@ -5,6 +5,8 @@
  * Usage: npm run seed
  */
 require('dotenv').config();
+const dns = require('dns');
+dns.setServers(['8.8.8.8', '8.8.4.4']);
 const connectDB = require('./config/db');
 const User = require('./models/User');
 const Settings = require('./models/Settings');
